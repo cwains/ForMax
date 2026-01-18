@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>For Max</title>
+
+<style>
+  body {
+    background:#0e0e0e;
+    color:#eee;
+    font-family: system-ui, sans-serif;
+    padding:20px;
+  }
+  h1 { margin-bottom: 5px }
+  input, button {
+    background:#1e1e1e;
+    color:#fff;
+    border:1px solid #333;
+    padding:8px;
+    margin:6px 0;
+  }
+  button:hover { background:#333; cursor:pointer }
+  textarea {
+    width:100%;
+    height:260px;
+    background:#000;
+    color:#00ff66;
+    margin-top:10px;
+    font-family: monospace;
+  }
+</style>
+</head>
+
+<body>
+
+<h1>adventurer 3m web slicer</h1>
+<p>barebones but real. don’t expect cura magic 💀</p>
+
+<input type="file" id="file" accept=".stl"><br>
+
+<label>layer height (mm)</label><br>
+<input type="number" id="layer" value="0.2" step="0.05"><br>
+
+<button onclick="slice()">slice that shit</button>
+<button onclick="download()">download gcode</button>
+
+<textarea id="gcode" placeholder="gcode shows up here"></textarea>
+
+<!-- three.js -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/loaders/STLLoader.js"></script>
+
+<script>
+let mesh;
+
+// adventurer 3m profile
+const BED_X = 150;
+const BED_Y = 150;
+const NOZZLE_TEMP = 200;
+const BED_TEMP = 50;
+const EXTRUSION_MULT = 0.045;
+
+file.onchange = e => {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const loader = new THREE.STLLoader();
+    mesh = loader.parse(reader.result);
+    alert("stl loaded, you’re good");
+  };
+  reader.readAsArrayBuffer(e.target.files[0]);
+};
+
+function slice() {
+  if (!mesh) return alert("upload an stl first dumbass");
+
+  const layerHeight = Number(layer.value);
+  const pos = mesh.attributes.position.array;
+
+  let min = {x:999,y:999,z:999};
+  let max = {x:-999,y:-999,z:-999};
+
+  for (let i=0;i<pos.length;i+=3) {
+    min.x = Math.min(min.x,pos[i]);
+    min.y = Math.min(min.y,pos[i+1]);
+    min.z = Math.min(min.z,pos[i+2]);
+    max.x = Math.max(max.x,pos[i]);
+    max.y = Math.max(max.y,pos[i+1]);
+    max.z = Math.max(max.z,pos[i+2]);
+  }
+
+  const offsetX = BED_X/2 - (min.x+max.x)/2;
+  const offsetY = BED_Y/2 - (min.y+max.y)/2;
+
+  let g = [];
+  let e = 0;
+
+  // start gcode
+  g.push(
+`G21
+G90
+M82
+M104 S${NOZZLE_TEMP}
+M140 S${BED_TEMP}
+M109 S${NOZZLE_TEMP}
+M190 S${BED_TEMP}
+G28
+G1 Z5 F3000`
+  );
+
+  let z = min.z;
+
+  while (z <= max.z) {
+    g.push(`; layer ${z.toFixed(2)}`);
+    g.push(`G1 Z${z.toFixed(2)} F600`);
+
+    for (let i=0;i<pos.length;i+=9) {
+      const x = pos[i] + offsetX;
+      const y = pos[i+1] + offsetY;
+      e += EXTRUSION_MULT;
+      g.push(`G1 X${x.toFixed(2)} Y${y.toFixed(2)} E${e.toFixed(4)} F1800`);
+    }
+
+    z += layerHeight;
+  }
+
+  // end gcode
+  g.push(
+`M104 S0
+M140 S0
+G1 X0 Y150 F3000
+M84`
+  );
+
+  gcode.value = g.join("\n");
+}
+
+function download() {
+  if (!gcode.value) return;
+  const blob = new Blob([gcode.value], {type:"text/plain"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "adventurer3m.gcode";
+  a.click();
+}
+</script>
+
+</body>
+</html>
